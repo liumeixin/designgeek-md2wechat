@@ -1710,12 +1710,21 @@ function readDecl(body, prop) {
 // 设计：结构换成微信原生（行号 + 横滑），配色继承主题（已内联的 color/background/border
 // 原样带到新节点）。关掉开关则完全不动，保留主题原结构。
 function adaptToWechatNative(root, doc) {
-  // ---- 代码块：pre>code → 微信原生 code-snippet 结构 ----
+  // 公众号原生配色（照搬微信编辑器 code-snippet 组件官方值，见参考复刻 app.css）。
+  // 2026-11-19 用户拍板：代码块/表格不再继承主题配色，统一走公众号原生观感。
+  // 🔴 底色用计算后的实色 #f7f7f7（= rgba(0,0,0,.03) 叠在微信文章白底上的结果），
+  // 不用半透明原值：半透明会透出深色主题的父容器，配上 #333 深字 → 深底深字不可读。
+  const NATIVE = {
+    bg: '#f7f7f7', border: '1px solid #f0f0f0', radius: '2px',
+    fg: '#333', num: 'rgba(0,0,0,0.15)',
+    font: 'Consolas,"Liberation Mono",Menlo,Courier,monospace',
+    size: '14px', line: '26px', pad: '1em', margin: '10px 0',
+  };
+
+  // ---- 代码块：pre>code → 微信原生 code-snippet 结构 + 公众号原生配色 ----
   root.querySelectorAll('pre').forEach(pre => {
     const code = pre.querySelector('code');
     if (!code) return;                       // §1.8：没有 code 的 pre 不动（自检会报）
-    const preStyle = pre.getAttribute('style') || '';
-    const codeStyle = code.getAttribute('style') || '';
     const langCls = [...code.classList].find(c => /^language-/.test(c)) || '';
     const lang = langCls.replace(/^language-/, '');
 
@@ -1723,43 +1732,22 @@ function adaptToWechatNative(root, doc) {
     const text = code.textContent.replace(/\n$/, '');
     const lines = text.split('\n');
 
-    // 从已内联样式里抽出配色，构造「微信结构 + 主题配色」的声明。
-    // pickDecl 只取属性名精确匹配的声明，忽略重复/大小写。
-    const pickDecl = (css, prop) => {
-      const m = css.match(new RegExp('(?:^|;)' + prop + ':([^;]+)', 'i'));
-      return m ? m[1].trim() : '';
-    };
-    const bg = pickDecl(codeStyle, 'background-color') || pickDecl(preStyle, 'background-color');
-    const fg = pickDecl(codeStyle, 'color') || pickDecl(preStyle, 'color');
-    const fsz = pickDecl(codeStyle, 'font-size') || '14px';
-    const ff = pickDecl(codeStyle, 'font-family') || 'monospace';
-    const lh = pickDecl(codeStyle, 'line-height') || pickDecl(preStyle, 'line-height') || '1.6';
-    const border = pickDecl(preStyle, 'border');
-    const radius = pickDecl(preStyle, 'border-radius');
-    const margin = pickDecl(preStyle, 'margin') || '16px 0';
-    const pad = pickDecl(preStyle, 'padding') || '12px';
-    // 行号色直接用代码正文色：主题里它已通过 §4.1.1 对比度（深色主题浅字、
-    // 浅色主题深字）。不用 opacity/半透明 —— §1.1 禁 opacity，且半透明叠深底
-    // 会被解析成低对比度灰。视觉权重靠字号/位置区分，不靠降对比度。
-    const numColor = fg || 'inherit';
-
     const wrap = doc.createElement('section');
     wrap.className = 'code-snippet__fix';
     wrap.setAttribute('data-ignore-width', '');
-    let wrapCss = 'display:flex;line-height:' + lh + ';font-size:' + fsz +
-      ';margin:' + margin + ';border-radius:' + (radius || '4px') + ';';
-    if (border) wrapCss += 'border:' + border + ';';
-    if (bg) wrapCss += 'background-color:' + bg + ';';
-    wrap.setAttribute('style', wrapCss);
+    wrap.setAttribute('style', 'display:flex;line-height:' + NATIVE.line +
+      ';font-size:' + NATIVE.size + ';margin:' + NATIVE.margin +
+      ';border-radius:' + NATIVE.radius + ';border:' + NATIVE.border +
+      ';background-color:' + NATIVE.bg + ';color:' + NATIVE.fg + ';');
 
     // 左侧行号列：真实文本数字，不依赖 CSS counter（微信编辑器会清洗 counter）
     const nums = doc.createElement('ul');
     nums.className = 'code-snippet__line-index';
-    nums.setAttribute('style', 'flex-shrink:0;margin:0;padding:' + pad +
-      ';list-style:none;text-align:right;color:' + numColor + ';user-select:none;');
+    nums.setAttribute('style', 'flex-shrink:0;margin:0;padding:' + NATIVE.pad +
+      ';list-style:none;text-align:right;color:' + NATIVE.num + ';user-select:none;');
     lines.forEach((_, i) => {
       const li = doc.createElement('li');
-      li.setAttribute('style', 'list-style:none;text-align:right;line-height:' + lh + ';');
+      li.setAttribute('style', 'list-style:none;text-align:right;line-height:' + NATIVE.line + ';');
       li.textContent = String(i + 1);
       nums.appendChild(li);
     });
@@ -1768,13 +1756,14 @@ function adaptToWechatNative(root, doc) {
     const codePre = doc.createElement('pre');
     codePre.className = 'code-snippet__js';
     if (lang) codePre.setAttribute('data-lang', lang);
-    codePre.setAttribute('style', 'flex:1;min-width:0;margin:0;padding:' + pad +
+    codePre.setAttribute('style', 'flex:1;min-width:0;margin:0;padding:' + NATIVE.pad +
       ';overflow-x:auto;white-space:normal;-webkit-overflow-scrolling:touch;' +
-      'font-family:' + ff + ';font-size:' + fsz + ';line-height:' + lh + ';');
+      'font-family:' + NATIVE.font + ';font-size:' + NATIVE.size +
+      ';line-height:' + NATIVE.line + ';');
     lines.forEach(line => {
       const one = doc.createElement('code');
-      one.setAttribute('style', 'display:block;white-space:pre;color:' + (fg || 'inherit') +
-        ';font-family:' + ff + ';font-size:' + fsz + ';');
+      one.setAttribute('style', 'display:block;white-space:pre;color:' + NATIVE.fg +
+        ';font-family:' + NATIVE.font + ';font-size:' + NATIVE.size + ';');
       const span = doc.createElement('span');
       span.className = 'code-snippet_outer';
       span.textContent = line || '\u200b';   // 空行给零宽字符，保住行高
@@ -1798,6 +1787,12 @@ function adaptToWechatNative(root, doc) {
       wrap.appendChild(table);
     }
     wrap.setAttribute('data-ignore-width', '');
+    // 🔴 必须给 table 自身也加豁免（2026-11-19 官方 CLI 实测）：
+    // 官方引擎 width.js 对 table 走专门分支（收集 thead th 作为宽度候选），
+    // 布局实测阶段用 violationId 取克隆节点，closest 到父 section 的豁免链会断。
+    // 只加在 .table-wrap 上时，官方 CLI 仍报第 32 段「存在溢出问题」；
+    // 给 table 自身加上后 valid=true。min-width 撑宽本身也需要这层豁免。
+    table.setAttribute('data-ignore-width', '');
     // 保留原有 overflow:hidden 的圆角裁切，但改为 X 轴可滑动。
     // 用 !important 吗？不 —— 规范 §4.5.2 禁止。直接覆盖 style 属性里的值。
     let ws = wrap.getAttribute('style') || '';
@@ -1812,6 +1807,33 @@ function adaptToWechatNative(root, doc) {
     let ts = table.getAttribute('style') || '';
     ts = ts.replace(/(?:^|;)min-width[^;]*/gi, '').replace(/^;/, '');
     table.setAttribute('style', 'min-width:' + minW + 'px;' + ts);
+
+    // ---- 覆盖配色：公众号没有表格组件，用通用朴素表格（白底 + 细灰边 + 深灰字）----
+    // 只换配色类声明，保留主题给的 padding / font-size / text-align 等布局属性。
+    // 背景连 background-image 一起清掉（主题渐变会触发 darkmode-no-gradient）。
+    const override = (el, decls) => {
+      let css = el.getAttribute('style') || '';
+      for (const prop of Object.keys(decls)) {
+        css = css.replace(new RegExp('(?:^|;)' + prop + ':[^;]*', 'gi'), '');
+      }
+      css = css.replace(/^;+/, '');
+      for (const [prop, val] of Object.entries(decls)) {
+        if (val) css += ';' + prop + ':' + val;
+      }
+      el.setAttribute('style', css.replace(/^;+/, ''));
+    };
+    // 🔴 底色用实色 #fff / #f7f7f7，不用 transparent：半透明会透出深色主题父容器，
+    // 配上 #333 深字 → 深底深字不可读。微信文章正文是白底，实色即等于原生观感。
+    const plainBg = { 'background': '', 'background-image': '', 'background-color': '#fff' };
+    override(table, plainBg);
+    table.querySelectorAll('thead,tbody,tfoot,tr').forEach(r => override(r, plainBg));
+    table.querySelectorAll('th').forEach(th => override(th, {
+      ...plainBg, 'background-color': '#f7f7f7', 'color': '#333',
+      'border': '1px solid #dfdfdf', 'border-radius': '0',
+    }));
+    table.querySelectorAll('td').forEach(td => override(td, {
+      ...plainBg, 'color': '#333', 'border': '1px solid #dfdfdf', 'border-radius': '0',
+    }));
   });
 }
 

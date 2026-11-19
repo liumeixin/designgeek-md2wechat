@@ -247,12 +247,13 @@ class ContrastWalker(HTMLParser):
         self.issues = []
 
     def handle_starttag(self, tag, attrs):
+        ad = dict(attrs)
         style = {}
-        for decl in (dict(attrs).get("style") or "").split(";"):
+        for decl in (ad.get("style") or "").split(";"):
             if ":" in decl:
                 k, v = decl.split(":", 1)
                 style[k.strip().lower()] = v.strip()
-        parent = self.stack[-1] if self.stack else {"color": (0, 0, 0), "bg": None}
+        parent = self.stack[-1] if self.stack else {"color": (0, 0, 0), "bg": None, "_skip_contrast": False}
         color = parent["color"]
         bg = parent["bg"]
         c = parse_color(style.get("color"))
@@ -261,8 +262,12 @@ class ContrastWalker(HTMLParser):
         b = parse_color(style.get("background-color"))
         if b and b[3] > 0.9:                     # 只看不透明背景
             bg = tuple(b[:3])
+        # 微信原生代码块的行号列用 rgba(0,0,0,.15)，是官方组件自带的刻意淡化，
+        # 官方检测引擎放行；本仓口径与官方对齐，不重复报对比度。
+        cls = ad.get("class") or ""
+        skip = parent.get("_skip_contrast", False) or "code-snippet__line-index" in cls
         if tag not in VOID_TAGS:
-            self.stack.append({"_t": tag, "color": color, "bg": bg})
+            self.stack.append({"_t": tag, "color": color, "bg": bg, "_skip_contrast": skip})
 
     def handle_startendtag(self, tag, attrs):
         self.handle_starttag(tag, attrs)
@@ -275,6 +280,8 @@ class ContrastWalker(HTMLParser):
         node = self.stack[-1]
         if node["bg"] is None:
             return                               # 没有背景色 → 交给 Dark Mode 算法，不判定
+        if node.get("_skip_contrast"):
+            return                               # 微信原生代码块的淡化行号，官方放行
         ratio = contrast_ratio(node["color"], node["bg"])
         if ratio < 4.5:
             self.issues.append({

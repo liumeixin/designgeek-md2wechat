@@ -34,8 +34,18 @@
   - 表格 `.table-wrap` → `overflow-x:auto` + `min-width`（按列数估算，上限 900px）。
   - 两者都加 **`data-ignore-width`** —— 这是 §1.4.4 明确认可的「横向滚动容器」豁免，
     自检脚本第 122 行已支持。白名单 `WX_ALLOWED_ATTRS` 已放行该属性与 `data-lang`。
-- **配色**：结构换微信原生，配色继承主题（从已内联的 code/pre style 抽 color/background/border）。
-  行号用代码正文色，不用 opacity（§1.1 禁）或半透明（叠深底会低对比度）。
+  - 🔴 **表格的 `<table>` 自身也必须加 `data-ignore-width`（11-19 官方 CLI 实测）**：只加在
+    父 `.table-wrap` 时，微信仍报「第 32 段 / 存在溢出问题」。官方引擎 `width.js` 对 table
+    走专门分支（收集 thead th），布局实测阶段按 violationId 取克隆节点，`closest()` 到父
+    section 的豁免链会断。**验收必须跑官方 CLI，不能只靠本仓 `check_wechat_spec.py`。**
+- **配色（11-19 用户拍板改为全原生）**：代码块/表格**不再继承主题配色**，统一用公众号原生观感——
+  - 代码块：底 `#f7f7f7`（= 官方 `rgba(0,0,0,.03)` 叠文章白底的计算值）、边 `#f0f0f0`、字 `#333`、
+    行号 `rgba(0,0,0,.15)`（官方淡化值，官方 CLI 放行）、14px 等宽字体、行高 26px。
+  - 表格：无官方组件，用通用朴素样式——表头 `#f7f7f7` 底、单元格白底、`#333` 字、`1px solid #dfdfdf` 边。
+  - 🔴 底色必须用**实色**不能用半透明：`rgba(0,0,0,.03)`/transparent 在深色主题下会透出深色父容器，
+    配 `#333` 深字 → 深底深字不可读。实色是微信文章白底环境下的等效结果。
+  - 只覆盖配色类声明，保留主题给的 padding / font-size / text-align 布局属性。
+  - `check_wechat_spec.py` 的 ContrastWalker 已对 `code-snippet__line-index` 子树放行对比度（与官方口径对齐）。
 - **验收**：`export_all.mjs` 第 6 参 `native=0` 可关开关导主题原样，与改前字节一致 → 改动隔离可证。
   `compare_preview_export.mjs` 遇到元素数变化会跳过该项，原生结构不会造成误报。
   实测（375px 窄屏 + 超长样稿）：开关开时 code `scrollWidth 1886 > client 333`、
@@ -119,7 +129,8 @@
 | `scripts/export_all.mjs` | 一次启动批量导出全部/指定前缀主题的真实复制产物（改主题后必跑）；第 6 参 `native=0` 可关微信原生样式做保真对照 |
 | `scripts/compare_preview_export.mjs` | 校验「导出 == 预览」：逐元素比对计算样式，实质差异非 0 时退出码 1（元素数不同会跳过该项，**不会**因原生适配的结构变化误报） |
 | `scripts/_pw.mjs` | 上面两个脚本共用的 Playwright 启动/Chromium 探测 helper |
-| `scripts/check_wechat_spec.py` | 产出 HTML 的微信规范静态自检（§1.3–§1.6/§3/§4.1.1/§4.5.2） |
+| `scripts/check_wechat_spec.py` | 产出 HTML 的微信规范静态自检（§1.3–§1.6/§3/§4.1.1/§4.5.2）。⚠️ 静态自检不覆盖真实布局测量（width 溢出/居中差异），**width 类问题必须另跑微信官方 CLI** |
+| 微信官方 CLI `verify-article-structure`（npm 公网包） | 真实浏览器布局检测，与公众号编辑器「内容结构检测」同源。`PUPPETEER_SKIP_DOWNLOAD=1 npm i verify-article-structure` + `PUPPETEER_EXECUTABLE_PATH=<chrome> node_modules/.bin/verify-article-structure check <file.html> --json`；`isValid:false` 即会被公众号拦。本地临时安装目录 `D:/aiwork/scripts/_out/wxverify`（非交付物） |
 | `scripts/commit_and_push.py` | 提交并推送到 Gitea（多通道回退，token 不落盘） |
 | `Dockerfile` | 薄容器定义 |
 | `docker-compose.yml` | 容器编排（`image:` + `build:` 同时提供，可拉可建） |
