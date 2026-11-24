@@ -155,6 +155,35 @@
 
 ## 变更日志
 
+### 2026-11-24：绿联社区一键复制（BBCode + MD）
+- 新增工具栏两个按钮（在 `copyHtml` 之后）：
+  - `buildUgreenBBCode` / `copyUgreenBBCode`（「绿联 BBCode」）—— 把预览 DOM 转成 Discuz BBCode，
+    **保留颜色/字号/对齐/加粗/表格等主题样式**，粘到绿联发帖的 BBCode 模式。
+  - `copyUgreenMarkdown`（「绿联 MD」）—— 复制原始 Markdown 源码，粘到 Markdown 模式。
+- 🔴 **方向修正（用户 2026-11-24 提醒）**：初版误做成「绿联兼容 HTML + MD 双格式」，是错的。
+  探针确认绿联发帖底层存 **BBCode**（`forum_post.js:65` `html2bbcode(getEditorContents())`），
+  另装 `MarkdownToastEditor.syncAll()` 提供 Markdown 模式 —— **两种模式都不收内联样式 HTML**，
+  这才是「公众号格式粘过去全变」的根因。BBCode 能带 `[color][size][align][table]`，是唯一能保住
+  样式的路径。已整体重写为 BBCode 方案，`buildUgreenHtml` 已删除。
+- 转换规则：`getComputedStyle` 读主题计算样式，以 `#wenyan` 为基准只输出「与基准不同」的声明
+  （字号→`[size=Npx]`、颜色→`[color=#hex]`、加粗/斜体/下划线/删除线、块级→`[align=center|right]`）；
+  语义标签（strong/em/u/del）做兜底映射防 jsdom/浏览器解析缺失；h1-6→`[size]+[b]`、列表→`[list]/[list=1]+[*]`、
+  表格→`[table][tr][td]`、引用→`[quote]`、pre→`[code]`、hr/a/img→`[hr]/[url]/[img]`；
+  行内 code（`` ` ``）→ `[backcolor=#FCE8E6][color=#B71C1C]...[/color][/backcolor]`（用户 2026-11-24 要的浅红底深红字，
+  用户原始需求一度写作"深绿"，后更正为"浅红底/深红字"）；表格：首行 `[b]` 加粗 + 每个单元格文字左右各 `&nbsp;&nbsp;`
+  （普通空格在渲染 HTML 里会折叠，起不到拉开列距的作用，必须用 nbsp）——均用户实测后要求；
+  丢弃图片占位框，文本里的 `[` 转 `&#91;`。
+- 🔴 **图片（用户实测确认）**：绿联开了 `downremoteimg`，把正文外链图抓成论坛附件，但没把 `[img]外链[/img]`
+  换成 `[attachimg]aid[/attachimg]`，附件就挂在"未被使用"列表。用户决定**手动插图**，所以 BBCode 里的
+  `[img]...[/img]` 段建议贴之前删掉。`pasteWord`（editor.js:419）粘贴 HTML 时会 `replace(/<img[^>]*>/gi,"")`
+  删光图片 —— 这是复制 HTML 丢图的根因。
+- 🔴 **表格线改不了黑**：绿联帖子 CSS 写死 `.t_table{border:1px solid #E3EDF5}` / `.t_table td{...#E3EDF5}`
+  （style_3_forum_viewthread.css），线很浅所以"看着没有但实际有"。`[table]` BBCode 只支持宽度+背景色两个参数，
+  **没有边框颜色语法**，非宽度问题，复制格式侧无解，需绿联后台改 CSS。
+- 验证：`node --check` 通过；jsdom 跑带样式样本，15 项 BBCode 映射 + 行内代码转换全 PASS。本环境无浏览器、
+  发帖页需登录，未做真实站点粘贴实测 —— 用户用一次即可确认。
+- ⚠️ 未提交，等用户确认（按下方提交约定）。
+
 ### 2026-10-12（傍晚）：合并为单仓库 `designgeek-md2wechat`
 
 - 仓库由 `wenyan-editor-win` + `wenyan-editor-docker` 合并为单仓库

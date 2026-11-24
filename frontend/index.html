@@ -337,6 +337,15 @@ html, body { height: 100%; font-family: -apple-system, BlinkMacSystemFont, "Sego
       元素混搭
     </button>
 
+    <button id="ugreenBbBtn" class="btn" title="复制绿联社区 BBCode：保留颜色/字号/对齐/表格等主题样式，粘到绿联发帖的 BBCode 模式">
+      <svg viewBox="0 0 24 24"><path d="M19.35 10.04C18.67 6.59 15.64 4 12 4 9.11 4 6.6 5.64 5.35 8.04 2.34 8.36 0 10.91 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96z"/></svg>
+      绿联 BBCode
+    </button>
+    <button id="ugreenMdBtn" class="btn" title="复制原始 Markdown 源码，粘到绿联发帖的 Markdown 模式">
+      <svg viewBox="0 0 24 24"><path d="M3 3h18v18H3V3zm2 2v14h14V5H5zm2 2h2v6H7V7zm4 0h4v2h-4V7zm0 4h4v2h-4v-2zm-4 4h10v2H7v-2z"/></svg>
+      绿联 MD
+    </button>
+
     <button id="copyBtn" class="btn btn-primary" title="复制 HTML 到剪贴板">
       <svg viewBox="0 0 24 24"><path d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/></svg>
       复制 HTML
@@ -2233,6 +2242,187 @@ ${clone.innerHTML}
   }
 }
 
+// ========== 绿联社区一键复制（2026-11-24）==========
+// 目标：club.ugnas.com —— Discuz! X5.1 + 自研 MarkdownToastEditor。
+// 探针结论：发帖底层存 BBCode（forum_post.js: html2bbcode(getEditorContents())），
+// 另有 Markdown 编辑器（MarkdownToastEditor.syncAll）。两种模式都**不收内联样式 HTML**
+// —— 这就是"公众号格式粘过去全变"的根因。BBCode 能带 [color][size][align][table]，
+// 是唯一能保住主题排版的路径，所以这里输出 BBCode，而不是 HTML。
+// 两个按钮：BBCode（保样式，粘到 BBCode 模式）/ MD（源码，粘到 Markdown 模式）。
+function buildUgreenBBCode() {
+  const root = document.getElementById('wenyan');
+  const base = getComputedStyle(root);
+  const baseFs = parseFloat(base.fontSize) || 17;
+  const baseColor = normColor(base.color);
+  const baseAlign = base.textAlign || 'left';
+
+  function normColor(c) {
+    const m = String(c).match(/rgba?\(\s*(\d+)[\s,]+(\d+)[\s,]+(\d+)/i);
+    if (m) return '#' + [m[1], m[2], m[3]].map(x => (+x).toString(16).padStart(2, '0')).join('');
+    return String(c).trim();
+  }
+
+  const BLOCK = /^(p|div|h[1-6]|blockquote|pre|ul|ol|table|section|article|hr)$/i;
+
+  // 元素计算样式 → BBCode 样式标签。基准是 #wenyan 本身，只输出"与基准不同"的声明，
+  // 否则每个元素都套一层 [size=17px][color=#333] 会让 BBCode 膨胀且无意义。
+  function styleWrap(node, inner, isBlock) {
+    const cs = getComputedStyle(node);
+    let open = '', close = '';
+    const fs = parseFloat(cs.fontSize);
+    if (fs && Math.abs(fs - baseFs) > 0.5) {
+      open += '[size=' + Math.round(fs) + 'px]'; close = '[/size]' + close;
+    }
+    const col = normColor(cs.color);
+    if (col && col !== baseColor) {
+      open += '[color=' + col + ']'; close = '[/color]' + close;
+    }
+    const fw = cs.fontWeight;
+    if (fw === 'bold' || parseInt(fw, 10) >= 600) {
+      open += '[b]'; close = '[/b]' + close;
+    }
+    if (cs.fontStyle === 'italic') {
+      open += '[i]'; close = '[/i]' + close;
+    }
+    const dec = (cs.textDecorationLine || cs.textDecoration || '').toString();
+    if (/underline/.test(dec)) { open += '[u]'; close = '[/u]' + close; }
+    if (/line-through/.test(dec)) { open += '[s]'; close = '[/s]' + close; }
+    if (isBlock) {
+      const al = cs.textAlign;
+      if ((al === 'center' || al === 'right') && al !== baseAlign) {
+        open += '[align=' + al + ']'; close = '[/align]' + close;
+      }
+    }
+    return open + inner + close;
+  }
+
+  function children(node) {
+    let s = '';
+    for (const c of Array.from(node.childNodes)) s += emit(c);
+    return s;
+  }
+  function cellText(node) {
+    // 表格单元格里不允许换行，把块级换行压成空格
+    return children(node).replace(/^\s+|\s+$/g, '').replace(/\s*\n\s*/g, ' ');
+  }
+
+  function emit(node) {
+    if (node.nodeType === 3) return (node.nodeValue || '').replace(/\[/g, '&#91;');
+    if (node.nodeType !== 1) return '';
+    const tag = node.tagName.toLowerCase();
+    const cn = typeof node.className === 'string' ? node.className : '';
+    if (/\bimg-slot\b/.test(cn)) return '';   // 图片占位框不是真内容
+    if (tag === 'script' || tag === 'style') return '';
+    if (tag === 'br') return '\n';
+    if (tag === 'hr') return '\n[hr]\n';
+    if (tag === 'img') {
+      const src = node.getAttribute('data-orig-url') || node.getAttribute('src') || '';
+      return src ? '[img]' + src + '[/img]' : '';
+    }
+    if (tag === 'a') {
+      const href = node.getAttribute('data-orig-url') || node.getAttribute('href') || '';
+      const t = children(node).trim();
+      return href ? '[url=' + href + ']' + (t || href) + '[/url]' : t;
+    }
+    if (tag === 'pre') {
+      const txt = (node.textContent || '').replace(/\n{3,}/g, '\n\n').replace(/\s+$/, '');
+      return '\n[code]' + txt + '[/code]\n\n';
+    }
+    if (tag === 'code') {
+      // 行内 code（``xxx``）：转成浅红底 + 深红字。绿联 [backcolor]/[color] 支持
+      // 任意 hex（正则 [\w#\(\),\.\s]+），代码块（pre>code）已在上分支整体处理，
+      // 走到这里的一定是行内代码。
+      const t = (node.textContent || '').replace(/\[/g, '&#91;');
+      return '[backcolor=#FCE8E6][color=#B71C1C]' + t + '[/color][/backcolor]';
+    }
+    if (tag === 'blockquote') {
+      const t = children(node).replace(/^\s+|\s+$/g, '').replace(/\n{2,}/g, '\n');
+      return '\n[quote]' + t + '[/quote]\n\n';
+    }
+    if (tag === 'ul' || tag === 'ol') {
+      let items = '';
+      for (const li of Array.from(node.children)) {
+        if (li.tagName.toLowerCase() !== 'li') { items += emit(li); continue; }
+        items += '[*]' + cellText(li) + '\n';
+      }
+      return '\n[' + (tag === 'ol' ? 'list=1' : 'list') + ']\n' + items + '[/list]\n\n';
+    }
+    if (tag === 'li') return '[*]' + cellText(node) + '\n';
+    if (tag === 'table') {
+      const trs = Array.from(node.querySelectorAll('tr'));
+      let rows = '';
+      trs.forEach((tr, ri) => {
+        let cells = '';
+        for (const cell of Array.from(tr.children)) {
+          if (!/^(td|th)$/i.test(cell.tagName)) continue;
+          let txt = cellText(cell);
+          // 第一行（markdown 表格头）自动加粗
+          if (ri === 0) txt = '[b]' + txt + '[/b]';
+          // 文字左右各留 2 个空格，拉开列间距。必须用 &nbsp;——普通空格在
+          // 渲染出的 HTML 里会被折叠成 1 个，起不到拉开间距的作用。
+          cells += '[td]&nbsp;&nbsp;' + txt + '&nbsp;&nbsp;[/td]';
+        }
+        rows += '[tr]' + cells + '[/tr]';
+      });
+      return '\n[table]' + rows + '[/table]\n\n';
+    }
+
+    let inner = children(node);
+    const isBlock = BLOCK.test(tag);
+    inner = styleWrap(node, inner, isBlock);
+    // 语义标签兜底：jsdom / 个别浏览器对 strong/b 的 computed fontWeight 解析不全，
+    // 显式按标签补一层，避免加粗/斜体/下划线/删除线丢失。
+    // 用「一对完整标签是否存在」判断，避免与 styleWrap 输出的样式标签重复。
+    const hasPair = t => inner.indexOf('[' + t + ']') !== -1 && inner.indexOf('[/' + t + ']') !== -1;
+    if ((tag === 'strong' || tag === 'b') && !hasPair('b')) inner = '[b]' + inner + '[/b]';
+    if ((tag === 'em' || tag === 'i') && !hasPair('i')) inner = '[i]' + inner + '[/i]';
+    if (tag === 'u' && !hasPair('u')) inner = '[u]' + inner + '[/u]';
+    if ((tag === 'del' || tag === 's' || tag === 'strike') && !hasPair('s')) inner = '[s]' + inner + '[/s]';
+    if (isBlock) {
+      return '\n' + inner + (tag === 'p' || /^h[1-6]$/.test(tag) ? '\n\n' : '\n');
+    }
+    return inner;
+  }
+
+  let out = '';
+  for (const c of Array.from(root.childNodes)) out += emit(c);
+  return out.replace(/\n{3,}/g, '\n\n').replace(/^\s+|\s+$/g, '');
+}
+
+function copyUgreenText(text, btnId) {
+  function showOk() {
+    const btn = document.getElementById(btnId);
+    const orig = btn.innerHTML;
+    btn.innerHTML = '✓ 已复制';
+    btn.classList.add('active');
+    setTimeout(() => { btn.innerHTML = orig; btn.classList.remove('active'); }, 2000);
+  }
+  function fallbackCopy() {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.cssText = 'position:fixed;left:-9999px;top:0';
+    document.body.appendChild(ta);
+    ta.select();
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch(e) {}
+    document.body.removeChild(ta);
+    if (ok) showOk();
+  }
+  try {
+    navigator.clipboard.writeText(text).then(showOk).catch(fallbackCopy);
+  } catch(e) {
+    fallbackCopy();
+  }
+}
+
+function copyUgreenBBCode() {
+  copyUgreenText(buildUgreenBBCode(), 'ugreenBbBtn');
+}
+
+function copyUgreenMarkdown() {
+  copyUgreenText(document.getElementById('editor').value, 'ugreenMdBtn');
+}
+
 // Inject ::before / ::after pseudo-elements as real <span> elements for clipboard copy
 function injectPseudoElements(clone, themeCss) {
   const tempStyle = document.createElement('style');
@@ -2522,6 +2712,9 @@ function setupEvents() {
 
   // Copy button
   document.getElementById('copyBtn').addEventListener('click', copyHtml);
+  // 绿联社区按钮（2026-11-24）：BBCode 保样式 / MD 源码
+  document.getElementById('ugreenBbBtn').addEventListener('click', copyUgreenBBCode);
+  document.getElementById('ugreenMdBtn').addEventListener('click', copyUgreenMarkdown);
 
   // 图片占位符开关（2026-11-12）
   document.getElementById('imgSlotBtn').addEventListener('click', () => {
