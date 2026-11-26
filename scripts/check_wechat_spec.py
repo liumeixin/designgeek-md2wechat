@@ -262,10 +262,12 @@ class ContrastWalker(HTMLParser):
         b = parse_color(style.get("background-color"))
         if b and b[3] > 0.9:                     # 只看不透明背景
             bg = tuple(b[:3])
-        # 微信原生代码块的行号列用 rgba(0,0,0,.15)，是官方组件自带的刻意淡化，
+        # 微信原生代码块的行号用 rgba(0,0,0,.15)，是官方组件自带的刻意淡化，
         # 官方检测引擎放行；本仓口径与官方对齐，不重复报对比度。
+        # 2026-11-26 二次修复：行号从独立 ul 列改为内联 span.code-snippet_line-num。
         cls = ad.get("class") or ""
-        skip = parent.get("_skip_contrast", False) or "code-snippet__line-index" in cls
+        skip = parent.get("_skip_contrast", False) or "code-snippet_line-num" in cls \
+            or "code-snippet__line-index" in cls  # 兼容 native=0 的历史产物
         if tag not in VOID_TAGS:
             self.stack.append({"_t": tag, "color": color, "bg": bg, "_skip_contrast": skip})
 

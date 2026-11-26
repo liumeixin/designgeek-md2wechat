@@ -29,8 +29,15 @@
 
 - **痛点**：主题代码块/表格粘到公众号能显示，但长行/宽表会被截断拖不动。
 - **做法**：`adaptToWechatNative()` 在样式内联 + 伪元素注入之后跑——
-  - 代码块 `pre>code` → 微信原生 `section.code-snippet__fix`（左侧真实数字行号 `ul>li` +
-    右侧 `pre.code-snippet__js[data-lang]` 带 `overflow-x:auto`）；每行一个 `code>span.code-snippet_outer`。
+  - 代码块 `pre>code` → `section.code-snippet__fix` + `pre.code-snippet__js[data-lang]`
+    （`overflow-x:auto` 横滑）；每行一个 `code>span.code-snippet_outer`，行号作为
+    **纯文本前缀内联**（`span.code-snippet_line-num`，形如 ` 1 │ `）。
+  - 🔴 **禁用任何双列布局（2026-11-26 两次实测）**：微信剥 `display:flex`，
+    什么值得买连 `float` / `width` / `list-style` 一并剥掉（表现为 bullet 圆点 + 数字飘右 +
+    代码掉到下方）。唯一稳的是**单列 + 行号内联**：行号与代码同处一个文本节点，
+    CSS 全剥也不会分离；行号 span 的淡色只是渐进增强，被剥则变同色、文本仍在原位。
+    取代码文本前先剔除主题伪元素 span（`.pseudo-before/.pseudo-after`），否则 cli 等主题的
+    终端提示符会混进首行。
   - 表格 `.table-wrap` → `overflow-x:auto` + `min-width`（按列数估算，上限 900px）。
   - 两者都加 **`data-ignore-width`** —— 这是 §1.4.4 明确认可的「横向滚动容器」豁免，
     自检脚本第 122 行已支持。白名单 `WX_ALLOWED_ATTRS` 已放行该属性与 `data-lang`。

@@ -1737,50 +1737,50 @@ function adaptToWechatNative(root, doc) {
     const langCls = [...code.classList].find(c => /^language-/.test(c)) || '';
     const lang = langCls.replace(/^language-/, '');
 
-    // 取代码纯文本，按行拆。marked 已在末尾留换行，去掉空尾行避免多一个行号。
-    const text = code.textContent.replace(/\n$/, '');
+    // 取代码纯文本前先剔除伪元素注入的装饰 span：cli / fireworks 等主题会给
+    // `pre code` 塞 `root@local:~ % █`，直接 textContent 会把装饰混进首行。
+    const plain = code.cloneNode(true);
+    plain.querySelectorAll('.pseudo-before,.pseudo-after').forEach(n => n.remove());
+    // marked 已在末尾留换行，去掉空尾行避免多一个行号。
+    const text = plain.textContent.replace(/\n$/, '');
     const lines = text.split('\n');
 
     const wrap = doc.createElement('section');
     wrap.className = 'code-snippet__fix';
     wrap.setAttribute('data-ignore-width', '');
-    wrap.setAttribute('style', 'display:flex;line-height:' + NATIVE.line +
+    // 🔴 2026-11-26 二次修复：什么值得买实测把 float / width / list-style 全剥掉，
+    // 双列 ul+pre 必然散架（bullet 圆点在左、行号飘右、代码掉下方）。
+    // 不再赌任何布局 CSS：改成单列，行号作为纯文本前缀内联进每行代码。
+    // 行号 span 的 color 是渐进增强 —— 样式被剥只是变同色，文本仍在原位。
+    wrap.setAttribute('style', 'line-height:' + NATIVE.line +
       ';font-size:' + NATIVE.size + ';margin:' + NATIVE.margin +
       ';border-radius:' + NATIVE.radius + ';border:' + NATIVE.border +
       ';background-color:' + NATIVE.bg + ';color:' + NATIVE.fg + ';');
 
-    // 左侧行号列：真实文本数字，不依赖 CSS counter（微信编辑器会清洗 counter）
-    const nums = doc.createElement('ul');
-    nums.className = 'code-snippet__line-index';
-    nums.setAttribute('style', 'flex-shrink:0;margin:0;padding:' + NATIVE.pad +
-      ';list-style:none;text-align:right;color:' + NATIVE.num + ';user-select:none;');
-    lines.forEach((_, i) => {
-      const li = doc.createElement('li');
-      li.setAttribute('style', 'list-style:none;text-align:right;line-height:' + NATIVE.line + ';');
-      li.textContent = String(i + 1);
-      nums.appendChild(li);
-    });
-
-    // 右侧代码区：pre 承担横滑，每行一个 code>span.code-snippet_outer
     const codePre = doc.createElement('pre');
     codePre.className = 'code-snippet__js';
     if (lang) codePre.setAttribute('data-lang', lang);
-    codePre.setAttribute('style', 'flex:1;min-width:0;margin:0;padding:' + NATIVE.pad +
+    codePre.setAttribute('style', 'margin:0;padding:' + NATIVE.pad +
       ';overflow-x:auto;white-space:normal;-webkit-overflow-scrolling:touch;' +
       'font-family:' + NATIVE.font + ';font-size:' + NATIVE.size +
       ';line-height:' + NATIVE.line + ';');
-    lines.forEach(line => {
+    const gutter = String(lines.length).length;   // 行号位数，等宽字体下补空格对齐
+    lines.forEach((line, i) => {
       const one = doc.createElement('code');
       one.setAttribute('style', 'display:block;white-space:pre;color:' + NATIVE.fg +
         ';font-family:' + NATIVE.font + ';font-size:' + NATIVE.size + ';');
       const span = doc.createElement('span');
       span.className = 'code-snippet_outer';
-      span.textContent = line || '\u200b';   // 空行给零宽字符，保住行高
+      const num = doc.createElement('span');
+      num.className = 'code-snippet_line-num';   // 供本仓自检识别：淡色行号跳过对比度
+      num.setAttribute('style', 'color:' + NATIVE.num + ';user-select:none;');
+      num.textContent = String(i + 1).padStart(gutter, ' ') + ' │ ';
+      span.appendChild(num);
+      span.appendChild(doc.createTextNode(line || '\u200b'));  // 空行给零宽字符保住行高
       one.appendChild(span);
       codePre.appendChild(one);
     });
 
-    wrap.appendChild(nums);
     wrap.appendChild(codePre);
     pre.parentNode.replaceChild(wrap, pre);
   });
