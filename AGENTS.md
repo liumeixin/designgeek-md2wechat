@@ -176,8 +176,8 @@
   （字号→`[size=Npx]`、颜色→`[color=#hex]`、加粗/斜体/下划线/删除线、块级→`[align=center|right]`）；
   语义标签（strong/em/u/del）做兜底映射防 jsdom/浏览器解析缺失；h1-6→`[size]+[b]`、列表→`[list]/[list=1]+[*]`、
   表格→`[table][tr][td]`、引用→`[quote]`、pre→`[code]`、hr/a/img→`[hr]/[url]/[img]`；
-  行内 code（`` ` ``）→ `[backcolor=#FCE8E6][color=#B71C1C]...[/color][/backcolor]`（用户 2026-11-24 要的浅红底深红字，
-  用户原始需求一度写作"深绿"，后更正为"浅红底/深红字"）；表格：首行 `[b]` 加粗 + 每个单元格文字左右各 `&nbsp;&nbsp;`
+  行内 code（`` ` ``）→ `[backcolor=#EEF4EE][color=#12803A]...[/color][/backcolor]`（浅绿底深绿字，取 ugreen 主题
+  行内代码配色；2026-11-24 初版为浅红底深红字，**2026-11-30 用户改回绿**）；表格：首行 `[b]` 加粗 + 每个单元格文字左右各 `&nbsp;&nbsp;`
   （普通空格在渲染 HTML 里会折叠，起不到拉开列距的作用，必须用 nbsp）——均用户实测后要求；
   丢弃图片占位框，文本里的 `[` 转 `&#91;`。
 - 🔴 **图片（用户实测确认）**：绿联开了 `downremoteimg`，把正文外链图抓成论坛附件，但没把 `[img]外链[/img]`

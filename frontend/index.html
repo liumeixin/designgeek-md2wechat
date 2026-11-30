@@ -2329,11 +2329,12 @@ function buildUgreenBBCode() {
       return '\n[code]' + txt + '[/code]\n\n';
     }
     if (tag === 'code') {
-      // 行内 code（``xxx``）：转成浅红底 + 深红字。绿联 [backcolor]/[color] 支持
-      // 任意 hex（正则 [\w#\(\),\.\s]+），代码块（pre>code）已在上分支整体处理，
-      // 走到这里的一定是行内代码。
+      // 行内 code（``xxx``）：转成浅绿底 + 深绿字（2026-11-30 由浅红底深红字改为绿），
+      // 取 ugreen 主题自带那对行内代码配色，BBCode 输出与预览一致（对比度 4.51:1）。
+      // 绿联 [backcolor]/[color] 支持任意 hex（正则 [\w#\(\),\.\s]+），
+      // 代码块（pre>code）已在上分支整体处理，走到这里的一定是行内代码。
       const t = (node.textContent || '').replace(/\[/g, '&#91;');
-      return '[backcolor=#FCE8E6][color=#B71C1C]' + t + '[/color][/backcolor]';
+      return '[backcolor=#EEF4EE][color=#12803A]' + t + '[/color][/backcolor]';
     }
     if (tag === 'blockquote') {
       const t = children(node).replace(/^\s+|\s+$/g, '').replace(/\n{2,}/g, '\n');
