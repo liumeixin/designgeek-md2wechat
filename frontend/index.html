@@ -346,6 +346,11 @@ html, body { height: 100%; font-family: -apple-system, BlinkMacSystemFont, "Sego
       绿联 MD
     </button>
 
+    <button id="ugreenUploadBtn" class="btn" title="把文中图片预传到绿联社区，复制 BBCode 时改用 [attachimg] 附件标签；Alt+点击清除映射">
+      <svg viewBox="0 0 24 24"><path d="M5 20h14v-2H5v2zM12 3l-5 5h3v6h4V8h3l-5-5z"/></svg>
+      <span id="ugreenUploadLabel">预传绿联图片</span>
+    </button>
+
     <button id="copyBtn" class="btn btn-primary" title="复制 HTML 到剪贴板">
       <svg viewBox="0 0 24 24"><path d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/></svg>
       复制 HTML
@@ -2317,7 +2322,10 @@ function buildUgreenBBCode() {
     if (tag === 'hr') return '\n[hr]\n';
     if (tag === 'img') {
       const src = node.getAttribute('data-orig-url') || node.getAttribute('src') || '';
-      return src ? '[img]' + src + '[/img]' : '';
+      if (!src) return '';
+      // 预传成功后改用论坛附件标签；失败/未传的图仍保留外链，不整篇丢图。
+      const aid = ugreenAttachMap.get(src);
+      return aid ? '[attachimg]' + aid + '[/attachimg]' : '[img]' + src + '[/img]';
     }
     if (tag === 'a') {
       const href = node.getAttribute('data-orig-url') || node.getAttribute('href') || '';
@@ -2423,6 +2431,110 @@ function copyUgreenBBCode() {
 function copyUgreenMarkdown() {
   copyUgreenText(document.getElementById('editor').value, 'ugreenMdBtn');
 }
+
+// ========== 绿联社区图片预传（2026-12-01）==========
+// 只在内存里维护「原图 URL → 论坛附件 aid」映射：不改源 Markdown、不改预览 src，
+// 因此「复制 HTML」「绿联 MD」两条链路完全不受影响，换文章/刷新页面即清空。
+const ugreenAttachMap = new Map();
+
+function ugreenBtnLabel(text) {
+  const el = document.getElementById('ugreenUploadLabel');
+  if (el) el.textContent = text;
+}
+
+function initUgreenStatus() {
+  fetch('/api/ugreen/status')
+    .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+    .then(s => {
+      const btn = document.getElementById('ugreenUploadBtn');
+      if (!s.configured) {
+        btn.disabled = true;
+        btn.title = '未配置 ugreen.env（UGREEN_COOKIE）';
+        ugreenBtnLabel('未配置凭据');
+      } else if (!s.logged_in) {
+        btn.disabled = true;
+        btn.title = s.message || 'Cookie 已失效';
+        ugreenBtnLabel('登录态失效');
+      } else if (!s.upload_ready) {
+        btn.disabled = true;
+        btn.title = '上传端点未配置：请在 ugreen.env 填 UGREEN_UPLOAD_URL 与 UGREEN_UPLOAD_FIELDS（需一次发帖页上传抓包）';
+        ugreenBtnLabel('待配置上传端点');
+      } else {
+        btn.disabled = false;
+        btn.title = '把文中图片预传到绿联社区；Alt+点击清除映射';
+        ugreenBtnLabel('预传绿联图片');
+      }
+    })
+    .catch(() => {
+      const btn = document.getElementById('ugreenUploadBtn');
+      btn.disabled = true;
+      btn.title = '状态接口不可达：新 backend/app.py 尚未加载（容器需重启），或后端报错';
+      ugreenBtnLabel('后端未更新');
+    });
+}
+
+function clearUgreenAttachMap() {
+  const n = ugreenAttachMap.size;
+  ugreenAttachMap.clear();
+  ugreenBtnLabel('预传绿联图片');
+  if (n) alert('已清除 ' + n + ' 张图片的附件映射，BBCode 将恢复输出外链 [img]。');
+}
+
+async function uploadUgreenImages() {
+  const urls = Array.from(new Set(
+    Array.from(document.querySelectorAll('#wenyan img'))
+      .map(im => im.getAttribute('data-orig-url') || im.getAttribute('src') || '')
+      .filter(u => /^https?:\/\//i.test(u))
+  ));
+  if (!urls.length) { alert('文中没有可上传的外链图片。'); return; }
+  const reused = urls.filter(u => ugreenAttachMap.has(u)).length;
+  const pending = urls.length - reused;
+  if (!confirm('本次将向绿联社区上传 ' + pending + ' 张图片（共 ' + urls.length
+      + ' 张，' + reused + ' 张已上传）。\n未发帖的附件会挂在「未使用」列表，请尽快发帖。确认继续？')) return;
+
+  const btn = document.getElementById('ugreenUploadBtn');
+  btn.disabled = true;
+  let done = 0, failed = 0;
+  for (const url of urls) {
+    if (ugreenAttachMap.has(url)) continue;
+    ugreenBtnLabel('上传中 ' + (done + failed + 1) + '/' + urls.length);
+    try {
+      const r = await fetch('/api/ugreen/upload', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url })
+      });
+      const j = await r.json();
+      if (!r.ok || !j.success) throw new Error(j.error || ('HTTP ' + r.status));
+      ugreenAttachMap.set(url, j.aid);
+      done++;
+    } catch (e) {
+      failed++;
+      console.warn('[ugreen] 上传失败，保留外链：', e.message);
+    }
+    // 论坛上传有限流，串行 + 间隔
+    await new Promise(res => setTimeout(res, 800));
+  }
+  btn.disabled = false;
+  ugreenBtnLabel('预传绿联图片');
+  if (failed) {
+    alert('完成：' + done + ' 张转为附件标签，' + failed
+        + ' 张失败。失败的图复制 BBCode 时仍输出外链 [img]，可能被论坛本地化后丢图。');
+  } else {
+    alert('完成：' + done + ' 张已转为 [attachimg] 论坛附件标签，现在可以点「绿联 BBCode」。');
+  }
+}
+
+// 脚本位于 body 末尾，按钮 DOM 已存在，直接绑定 + 探测后端状态。
+(function initUgreenUpload() {
+  const btn = document.getElementById('ugreenUploadBtn');
+  if (!btn) return;
+  btn.addEventListener('click', e => {
+    if (e.altKey) { clearUgreenAttachMap(); return; }
+    uploadUgreenImages();
+  });
+  initUgreenStatus();
+})();
 
 // Inject ::before / ::after pseudo-elements as real <span> elements for clipboard copy
 function injectPseudoElements(clone, themeCss) {

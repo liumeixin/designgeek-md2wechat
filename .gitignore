@@ -5,3 +5,5 @@ custom_themes.json
 .env
 .venv/
 venv/
+# 容器部署的可写数据卷（凭据 ugreen.env 落在这里），绝不进仓库
+wenyan-data/

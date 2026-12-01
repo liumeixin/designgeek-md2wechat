@@ -162,6 +162,45 @@
 
 ## 变更日志
 
+### 2026-12-01：绿联社区图片预传（上传链路已实测跑通，待提交）
+- 目标：论坛开了 `downremoteimg`，外链 `[img]` 被抓成附件却不换标签 → 正文丢图。
+  先调论坛上传接口拿 `aid`，BBCode 改输出 `[attachimg]aid[/attachimg]`。
+- 🔴 **凭据落点（容器版）**：`/volume1/docker/designgeek-md2wechat/wenyan-data/ugreen.env`
+  → 容器内 `/app/data/ugreen.env`，权限 `0600`。该目录是 NAS 上 compose 项目的可写卷，
+  **不在 git 仓库内**（仓库是 `/volume1/docker/ai/repos/designgeek-md2wechat`），
+  也不进镜像；不经过 CodeBuddy，编辑器后端自己读。`.gitignore` 补 `wenyan-data/` 作防御。
+  键：`UGREEN_COOKIE` / `UGREEN_FID` / `UGREEN_UA` / `UGREEN_UPLOAD_URL` / `UGREEN_UPLOAD_FIELDS`。
+  改值即时生效（每次请求重读文件），无需重启容器。
+- 🔴 **上传协议（2026-12-01 真实抓包 + 探针实测，别照抄通用 swfupload 教程）**：
+  - 端点 `POST https://club.ugnas.com/misc.php?mod=swfupload&action=swfupload&operation=upload&fid={fid}`；
+    **与页面 `imageUpload` 配置里的 `operation=pasteimage` 不是同一个**，别混用。
+  - multipart 字段：`uid` / `hash` / `type=image` / `posttime` / `filetype` / `size` / `Filedata`。
+    `filetype` 是 **MIME**（`image/png`）不是扩展名；`size` 是文件字节数。
+    **没有 formhash 字段**，但 formhash 仍用来判断登录态。
+  - 动态字段来自发帖页：`formhash`(8 hex) 与 `posttime`(10 位) 是 hidden input，
+    `uid` 在 JS 变量 `discuz_uid`，`hash`(32 hex) 同时在 hidden input 和 WebUploader 配置里。
+    每次上传前重新 GET 发帖页解析；`hash` 跨请求稳定，`posttime` 每次页面秒级变化、
+    与 hash 无绑定。只认一种 HTML 形态会拿到空值，故 `_ugreen_hidden()` 用多套正则兜底。
+  - 上传响应是**纯文本 aid**（实测返回 `15395`），不是 JSON；解析优先纯数字。
+  - Cookie 不绑出口 IP（桌面端与用户浏览器出口不同仍成功）；SLB 的 `SERVERID` 会刷新，
+    必须靠 `UgreenSession` 按名合并 `Set-Cookie`。
+  - 端点/字段仍留在 `ugreen.env` 里作配置项，论坛改版时只改 env 不动代码。
+- `backend/app.py`：`_load_ugreen_env()` + `UgreenSession` + `_ugreen_hidden()` +
+  `GET /api/ugreen/status`、`POST /api/ugreen/upload`；token 支持
+  `@uid/@hash/@posttime/@formhash/@fid/@filename/@filetype/@mime/@ext/@size/@file`。
+  `/api/ugreen/status` 实测三项全 True（configured / logged_in / upload_ready）。
+- `frontend/index.html`：新增「预传绿联图片」按钮（Alt+点击清除映射）；
+  内存 `ugreenAttachMap` 存 `原图URL → aid`，**不改源 Markdown、不改预览 src**，
+  所以「复制 HTML」「绿联 MD」完全不受影响；`buildUgreenBBCode` 的 img 分支查表，
+  查不到就回退 `[img]`；串行上传 + 800ms 间隔 + 单图失败不整篇中断。
+- ⚠️ **唯一未验证项**：预传附件是 `pid=0` 的「未使用」状态。Discuz 靠提交时扫描正文里的
+  `[attachimg]` 标签做 `convertunusedattach` 绑定，但 **BBCode 纯文本模式粘贴能否触发**
+  必须真实发一帖实测；不行就退到「发帖页附件列表逐张点使用」。
+  另：探针已产生两个无主附件（用户抓包 `15394`、自动探针 `15395`），论坛会定期清理。
+- ⚠️ 部署：前端刷新即生效，`backend/app.py` 改动需**重启容器**（Python 进程已加载模块）。
+  NAS 侧代码副本归 CodeBuddy 维护（只拉不推），须走 Gitea 同步。
+- ⚠️ 未提交，等用户确认（按下方提交约定）。
+
 ### 2026-11-24：绿联社区一键复制（BBCode + MD）
 - 新增工具栏两个按钮（在 `copyHtml` 之后）：
   - `buildUgreenBBCode` / `copyUgreenBBCode`（「绿联 BBCode」）—— 把预览 DOM 转成 Discuz BBCode，
